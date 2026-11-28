@@ -5,12 +5,16 @@ package requests
 // License: GPL-3.0 or later
 
 import (
+	"OpenLinkHub/src/applications"
+	"OpenLinkHub/src/appmonitor"
 	"OpenLinkHub/src/audio"
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/config"
 	"OpenLinkHub/src/dashboard"
 	"OpenLinkHub/src/devices"
 	"OpenLinkHub/src/devices/lcd"
+	"OpenLinkHub/src/devices/nexus"
+	"OpenLinkHub/src/devices/xeneonedge"
 	"OpenLinkHub/src/display"
 	"OpenLinkHub/src/inputmanager"
 	"OpenLinkHub/src/keyboards"
@@ -24,8 +28,11 @@ import (
 	"OpenLinkHub/src/temperatures"
 	"encoding/json"
 	"fmt"
+	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"reflect"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Payload contains data from a client about device speed change
@@ -81,6 +88,7 @@ type Payload struct {
 	KeyId                         int                   `json:"keyId"`
 	AreaId                        int                   `json:"areaId"`
 	DeviceAmount                  int                   `json:"deviceAmount"`
+	CustomLedCount                int                   `json:"customLedCount"`
 	PortId                        int                   `json:"portId"`
 	UserProfileName               string                `json:"userProfileName"`
 	LcdSerial                     string                `json:"lcdSerial"`
@@ -120,6 +128,8 @@ type Payload struct {
 	RgbOn                         string                `json:"rgbOn"`
 	LcdControl                    bool                  `json:"lcdControl"`
 	Brightness                    uint8                 `json:"brightness"`
+	Contrast                      uint8                 `json:"contrast"`
+	Backlight                     uint8                 `json:"backlight"`
 	Position                      int                   `json:"position"`
 	Positions                     []string              `json:"positions"`
 	DeviceIdString                string                `json:"deviceIdString"`
@@ -142,6 +152,8 @@ type Payload struct {
 	MacroValue                    uint16                `json:"macroValue"`
 	MacroDelay                    uint16                `json:"macroDelay"`
 	MacroText                     string                `json:"macroText"`
+	MacroTextDelayMs              int                   `json:"textDelayMs"`
+	MacroTextDelayJitterMs        int                   `json:"textDelayJitterMs"`
 	LedProfile                    led.Device            `json:"ledProfile"`
 	Points                        []temperatures.Point  `json:"points"`
 	UpdateType                    uint8                 `json:"updateType"`
@@ -194,6 +206,11 @@ type Payload struct {
 	MacroRepeat                   int                   `json:"macroRepeat"`
 	MacroRepeatDelay              int                   `json:"macroRepeatDelay"`
 	WidgetId                      int                   `json:"widgetId"`
+	Widget                        xeneonedge.Widget     `json:"widget"`
+	ColorTone                     int                   `json:"colorTone"`
+	ColorToneType                 int                   `json:"colorToneType"`
+	Screen                        nexus.Screen          `json:"screen"`
+	Id                            string                `json:"id"`
 	Status                        int
 	Code                          int
 	Message                       string
@@ -229,7 +246,8 @@ func ProcessDeleteTemperatureProfile(r *http.Request) *Payload {
 		}
 	}
 
-	if pf := temperatures.GetTemperatureProfile(profile); pf == nil {
+	pf := temperatures.GetTemperatureProfile(profile)
+	if pf == nil || pf.Internal {
 		return &Payload{
 			Message: language.GetValue("txtNonExistingSpeedProfile"),
 			Code:    http.StatusOK,
@@ -275,6 +293,15 @@ func ProcessUpdateTemperatureProfile(r *http.Request) *Payload {
 			Code:    http.StatusOK,
 			Status:  0,
 		}
+	}
+
+	pf := temperatures.GetTemperatureProfile(profile)
+	if pf == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingSpeedProfile"), Code: http.StatusOK, Status: 0}
+	}
+
+	if pf.Internal {
+		return &Payload{Message: language.GetValue("txtNonExistingSpeedProfile"), Code: http.StatusOK, Status: 0}
 	}
 
 	if update := temperatures.UpdateTemperatureProfile(profile, data); update > 0 {
@@ -326,6 +353,10 @@ func ProcessUpdateTemperatureProfileGraph(r *http.Request) *Payload {
 
 	pf := temperatures.GetTemperatureProfile(profile)
 	if pf == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingSpeedProfile"), Code: http.StatusOK, Status: 0}
+	}
+
+	if pf.Internal {
 		return &Payload{Message: language.GetValue("txtNonExistingSpeedProfile"), Code: http.StatusOK, Status: 0}
 	}
 
@@ -945,7 +976,58 @@ func ProcessLcdChange(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToChangeLcdMode"), Code: http.StatusOK, Status: 0}
 }
 
-// ProcessLcdProfileChange will process POST request from a client for LCD mode change
+// ProcessSaveNexusScreen saves a custom layout and selects it on the device.
+func ProcessSaveNexusScreen(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"SaveDeviceScreen",
+		req.Id,
+		req.Screen,
+	)
+
+	if len(results) > 0 && results[0].Uint() == 1 {
+		return &Payload{Message: language.GetValue("txtLcdProfileUpdated"), Code: http.StatusOK, Status: 1}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToChangeLcdProfile"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessDeleteNexusScreen deletes a custom layout from the device.
+func ProcessDeleteNexusScreen(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"DeleteDeviceScreen",
+		req.Id,
+	)
+
+	if len(results) > 0 && results[0].Uint() == 1 {
+		return &Payload{Message: language.GetValue("txtLcdProfileUpdated"), Code: http.StatusOK, Status: 1}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToChangeLcdProfile"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessLcdProfileChange processes a POST request for an LCD profile change
 func ProcessLcdProfileChange(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -1232,7 +1314,7 @@ func ProcessLcdProfileUpdate(r *http.Request) *Payload {
 		}
 
 		margin := req.Margin
-		if margin < 10 || thickness > 50 {
+		if margin < 10 || margin > 50 {
 			return &Payload{Message: language.GetValue("txtInvalidMarginValue"), Code: http.StatusOK, Status: 0}
 		}
 
@@ -1252,6 +1334,52 @@ func ProcessLcdProfileUpdate(r *http.Request) *Payload {
 
 		// Send it
 		status = lcd.SaveArc(mode)
+		break
+	case lcd.DisplayDots:
+		if req.Sensor > 6 {
+			return &Payload{Message: language.GetValue("txtNonExistingSensorId"), Code: http.StatusOK, Status: 0}
+		}
+
+		if req.Margin < 10 || req.Margin > 50 {
+			return &Payload{Message: language.GetValue("txtInvalidMarginValue"), Code: http.StatusOK, Status: 0}
+		}
+
+		// Profile
+		mode := lcd.GetDots()
+		mode.Sensor = req.Sensor
+		mode.Margin = req.Margin
+		mode.Background = req.BackgroundColor
+		mode.StartColor = req.StartColor
+		mode.EndColor = req.EndColor
+		mode.TextColor = req.TextColor
+		mode.DeviceId = req.DeviceId
+		mode.ChannelId = req.ChannelId
+
+		// Send it
+		status = lcd.SaveDots(mode)
+		break
+	case lcd.DisplayFill:
+		if req.Sensor > 6 {
+			return &Payload{Message: language.GetValue("txtNonExistingSensorId"), Code: http.StatusOK, Status: 0}
+		}
+
+		if req.Margin < 10 || req.Margin > 50 {
+			return &Payload{Message: language.GetValue("txtInvalidMarginValue"), Code: http.StatusOK, Status: 0}
+		}
+
+		// Profile
+		mode := lcd.GetFill()
+		mode.Sensor = req.Sensor
+		mode.Margin = req.Margin
+		mode.Background = req.BackgroundColor
+		mode.StartColor = req.StartColor
+		mode.EndColor = req.EndColor
+		mode.TextColor = req.TextColor
+		mode.DeviceId = req.DeviceId
+		mode.ChannelId = req.ChannelId
+
+		// Send it
+		status = lcd.SaveFill(mode)
 		break
 	case lcd.DisplayDoubleArc:
 		thickness := req.Thickness
@@ -2733,7 +2861,7 @@ func ProcessBrightnessChange(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToChangeBrightness"), Code: http.StatusOK, Status: 0}
 }
 
-// ProcessBrightnessChangeGradual will process POST request from a client for device brightness change via defined number from 0-100
+// ProcessBrightnessChangeGradual will process POST request from a client for device brightness change using a value from 0-100
 func ProcessBrightnessChangeGradual(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -2777,6 +2905,190 @@ func ProcessBrightnessChangeGradual(r *http.Request) *Payload {
 		}
 	}
 	return &Payload{Message: language.GetValue("txtUnableToChangeBrightness"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessContrastChangeGradual will process POST request from a client for device contrast change using a value from 0-100
+func ProcessContrastChangeGradual(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if req.Contrast < 0 || req.Contrast > 100 {
+		return &Payload{Message: language.GetValue("txtInvalidContrastValue"), Code: http.StatusOK, Status: 0}
+	}
+
+	if len(req.DeviceId) == 0 {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.DeviceId) {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ChangeDeviceContrastValue",
+		req.Contrast,
+	)
+
+	if len(results) > 0 {
+		switch results[0].Uint() {
+		case 1:
+			return &Payload{Message: language.GetValue("txtContrastChanged"), Code: http.StatusOK, Status: 1}
+		case 2:
+			return &Payload{Message: language.GetValue("txtUnableToUpdateContrast"), Code: http.StatusOK, Status: 0}
+		}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToUpdateContrast"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessBacklightChangeGradual will process POST request from a client for device backlight change via defined number from 0-100
+func ProcessBacklightChangeGradual(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if req.Backlight < 0 || req.Backlight > 100 {
+		return &Payload{Message: language.GetValue("txtInvalidBacklightValue"), Code: http.StatusOK, Status: 0}
+	}
+
+	if len(req.DeviceId) == 0 {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.DeviceId) {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ChangeDeviceBacklightValue",
+		req.Backlight,
+	)
+
+	if len(results) > 0 {
+		switch results[0].Uint() {
+		case 1:
+			return &Payload{Message: language.GetValue("txtBacklightChanged"), Code: http.StatusOK, Status: 1}
+		case 2:
+			return &Payload{Message: language.GetValue("txtUnableToUpdateBacklight"), Code: http.StatusOK, Status: 0}
+		}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToUpdateBacklight"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessColortoneChange will process POST request from a client for device color zone change via defined number from 0-255
+func ProcessColortoneChange(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if req.ColorTone < 0 || req.ColorTone > 255 {
+		return &Payload{Message: language.GetValue("txtInvalidColorToneValue"), Code: http.StatusOK, Status: 0}
+	}
+
+	if req.ColorToneType < 0 || req.ColorToneType > 2 {
+		return &Payload{Message: language.GetValue("txtInvalidColorToneValue"), Code: http.StatusOK, Status: 0}
+	}
+
+	if len(req.DeviceId) == 0 {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.DeviceId) {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ChangeDeviceColorToneValue",
+		req.ColorTone,
+		req.ColorToneType,
+	)
+
+	if len(results) > 0 {
+		switch results[0].Uint() {
+		case 1:
+			return &Payload{Message: language.GetValue("txtColortoneChanged"), Code: http.StatusOK, Status: 1}
+		case 2:
+			return &Payload{Message: language.GetValue("txtUnableToUpdateColortone"), Code: http.StatusOK, Status: 0}
+		}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToUpdateColortone"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessDeviceSettingsReset will process POST request from a client for device settings reset
+func ProcessDeviceSettingsReset(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if len(req.DeviceId) == 0 {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.DeviceId) {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	if devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ResetDeviceSettings",
+	)
+
+	if len(results) > 0 {
+		switch results[0].Uint() {
+		case 1:
+			return &Payload{Message: language.GetValue("txtSettingsReset"), Code: http.StatusOK, Status: 1}
+		case 2:
+			return &Payload{Message: language.GetValue("txtUnableToResetSettings"), Code: http.StatusOK, Status: 0}
+		}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToResetSettings"), Code: http.StatusOK, Status: 0}
 }
 
 // ProcessPositionChange will process POST request from a client for device position change
@@ -3120,7 +3432,7 @@ func ProcessHardwareChangeColor(r *http.Request) *Payload {
 		}
 	}
 
-	if req.HardwareLight < 0 || req.HardwareLight > 8 {
+	if req.HardwareLight < 0 || req.HardwareLight > 9 {
 		return &Payload{Message: language.GetValue("txtNonExistingHwProfile"), Code: http.StatusOK, Status: 0}
 	}
 
@@ -3464,6 +3776,49 @@ func ProcessExternalHubDeviceAmount(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToChangeDeviceAmount"), Code: http.StatusOK, Status: 0}
 }
 
+// ProcessExternalHubCustomLedCount will process POST request from a client for custom LED count change
+func ProcessExternalHubCustomLedCount(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if req.CustomLedCount < 0 || req.CustomLedCount > 204 {
+		return &Payload{Message: language.GetValue("txtTooMuchLedChannels"), Code: http.StatusOK, Status: 0}
+	}
+	if req.PortId < 0 || req.PortId > 1 {
+		return &Payload{Message: language.GetValue("txtNonExistingLedPort"), Code: http.StatusOK, Status: 0}
+	}
+	if devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"UpdateExternalHubCustomLedCount",
+		req.PortId,
+		req.CustomLedCount,
+	)
+
+	if len(results) > 0 {
+		switch results[0].Uint() {
+		case 0:
+			return &Payload{Message: language.GetValue("txtUnableToChangeDeviceAmount"), Code: http.StatusOK, Status: 0}
+		case 1:
+			return &Payload{Message: language.GetValue("txtExternalLedAmountUpdated"), Code: http.StatusOK, Status: 1}
+		case 2:
+			return &Payload{Message: language.GetValue("txtTooMuchLedChannels"), Code: http.StatusOK, Status: 0}
+		}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToChangeDeviceAmount"), Code: http.StatusOK, Status: 0}
+}
+
 // ProcessDashboardSettingsChange will process POST request from a client for dashboard settings change
 func ProcessDashboardSettingsChange(r *http.Request) *Payload {
 	req := &dashboard.Dashboard{}
@@ -3542,7 +3897,7 @@ func ProcessAudioSettingsChange(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToUpdateVirtualAudio"), Code: http.StatusOK, Status: 0}
 }
 
-// ProcessAudioOutputDeviceChange will process POST request from a client for virtual audio settings change
+// ProcessAudioOutputDeviceChange processes a POST request to change the virtual audio output device
 func ProcessAudioOutputDeviceChange(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -3790,7 +4145,7 @@ func ProcessMouseZoneColorsSave(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToSaveMouseColors"), Code: http.StatusOK, Status: 0}
 }
 
-// ProcessMouseDpiColorsSave will process a POST request from a client for mouse dpi colors save
+// ProcessMouseDpiColorsSave will process a POST request from a client for mouse DPI colors save
 func ProcessMouseDpiColorsSave(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -3991,6 +4346,8 @@ func ProcessUpdateMacroValue(r *http.Request) *Payload {
 		MousePositionX:        req.MousePositionX,
 		MousePositionY:        req.MousePositionY,
 		MousePositionAbsolute: req.MousePositionAbsolute,
+		TextDelayMs:           req.MacroTextDelayMs,
+		TextDelayJitterMs:     req.MacroTextDelayJitterMs,
 	}
 
 	res := macro.UpdateMacroValue(req.MacroId, req.MacroIndex, macroAction)
@@ -4184,6 +4541,8 @@ func ProcessNewMacroProfileValue(r *http.Request) *Payload {
 	macroValue := req.MacroValue
 	macroDelay := req.MacroDelay
 	macroText := req.MacroText
+	textDelayMs := req.MacroTextDelayMs
+	textDelayJitterMs := req.MacroTextDelayJitterMs
 
 	if macroId < 0 {
 		return &Payload{
@@ -4233,6 +4592,22 @@ func ProcessNewMacroProfileValue(r *http.Request) *Payload {
 		}
 	}
 
+	if macroType == 6 && (textDelayMs < 10 || textDelayMs > 1000) {
+		return &Payload{
+			Message: language.GetValue("txtInvalidTypingDelay"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if macroType == 6 && (textDelayJitterMs < 0 || textDelayJitterMs > 500) {
+		return &Payload{
+			Message: language.GetValue("txtInvalidJitterDelay"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
 	if macroType == 20 {
 		mousePositionX = req.MousePositionX
 		mousePositionY = req.MousePositionY
@@ -4264,6 +4639,8 @@ func ProcessNewMacroProfileValue(r *http.Request) *Payload {
 		MousePositionX:        mousePositionX,
 		MousePositionY:        mousePositionY,
 		MousePositionAbsolute: mousePositionAbsolute,
+		TextDelayMs:           textDelayMs,
+		TextDelayJitterMs:     textDelayJitterMs,
 	}
 
 	res := macro.NewMacroProfileValue(macroId, macroAction)
@@ -4765,7 +5142,7 @@ func ProcessSetRgbOverride(r *http.Request) *Payload {
 		return &Payload{Message: language.GetValue("txtNonExistingChannelId"), Code: http.StatusOK, Status: 0}
 	}
 
-	if req.Speed < 0 || req.Speed > 2 {
+	if req.Speed < 0 || req.Speed > 10 {
 		return &Payload{Message: language.GetValue("txtInvalidSpeedValue"), Code: http.StatusOK, Status: 0}
 	}
 
@@ -5666,7 +6043,7 @@ func ProcessUpdateDeviceEqualizer(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtUnableToUpdateEqualizer"), Code: http.StatusOK, Status: 0}
 }
 
-// ProcessUpdateDisplayData will process update of macro profile value
+// ProcessUpdateDisplayData processes an update to display data
 func ProcessUpdateDisplayData(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -5734,7 +6111,7 @@ func ProcessSetAllDevicesColor(r *http.Request) *Payload {
 	return &Payload{Message: language.GetValue("txtDeviceRgbProfileChanged"), Code: http.StatusOK, Status: 1}
 }
 
-// ProcessGetXeneonWidget will process POST request from a client to get xeneon widget data
+// ProcessGetXeneonWidget will process POST request from a client to get XENEON widget data
 func ProcessGetXeneonWidget(r *http.Request) *Payload {
 	req := &Payload{}
 	err := json.NewDecoder(r.Body).Decode(&req)
@@ -5769,7 +6146,7 @@ func ProcessGetXeneonWidget(r *http.Request) *Payload {
 		req.WidgetId,
 	)
 
-	if len(results) > 0 {
+	if len(results) > 0 && !results[0].IsNil() {
 		return &Payload{
 			Data:   results[0].Interface(),
 			Code:   http.StatusOK,
@@ -5782,6 +6159,65 @@ func ProcessGetXeneonWidget(r *http.Request) *Payload {
 			Status: 0,
 		}
 	}
+}
+
+// ProcessSetXeneonWidgetArea will process POST request from a client to assign a widget
+func ProcessSetXeneonWidgetArea(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.AlphanumericRegex.MatchString(req.DeviceId) || devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ProcessSetWidgetArea",
+		req.AreaId,
+		req.WidgetId,
+	)
+	if len(results) > 0 && results[0].Uint() == 1 {
+		return &Payload{Message: language.GetValue("txtXeneonWidgetSaved"), Code: http.StatusOK, Status: 1}
+	}
+
+	return &Payload{Message: language.GetValue("txtInvalidWidget"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessSaveXeneonWidget will process POST request from a client to save XENEON widget data
+func ProcessSaveXeneonWidget(r *http.Request) *Payload {
+	req := &Payload{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.AlphanumericRegex.MatchString(req.DeviceId) || devices.GetDevice(req.DeviceId) == nil {
+		return &Payload{Message: language.GetValue("txtNonExistingDevice"), Code: http.StatusOK, Status: 0}
+	}
+
+	results := devices.CallDeviceMethod(
+		req.DeviceId,
+		"ProcessSaveWidget",
+		req.Widget,
+	)
+	if len(results) > 0 && results[0].Uint() == 1 {
+		return &Payload{Message: language.GetValue("txtXeneonWidgetSaved"), Code: http.StatusOK, Status: 1}
+	}
+
+	return &Payload{Message: language.GetValue("txtXeneonWidgetSaveFailed"), Code: http.StatusOK, Status: 0}
 }
 
 // ProcessGetHardwareLights will process POST request from a client to get device hardware lights
@@ -5916,4 +6352,390 @@ func ProcessSetHardwareLight(r *http.Request) *Payload {
 		}
 	}
 	return &Payload{Message: language.GetValue("txtUnableToUpdateHardwareLight"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessAuthSettings will process POST request from a client to set auth settings
+func ProcessAuthSettings(r *http.Request) *Payload {
+	req := &dashboard.Dashboard{}
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		logger.Log(map[string]interface{}{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if len(req.AuthUsername) < 3 {
+		return &Payload{
+			Message: language.GetValue("txtAuthUsernameTooShort"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	for _, character := range req.AuthUsername {
+		if !((character >= 'a' && character <= 'z') ||
+			(character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9')) {
+			return &Payload{
+				Message: language.GetValue("txtAuthUsernameInvalid"),
+				Code:    http.StatusOK,
+				Status:  0,
+			}
+		}
+	}
+
+	var hash []byte
+	if req.AuthEnabled {
+		if !utf8.ValidString(req.AuthPassword) ||
+			utf8.RuneCountInString(req.AuthPassword) < 12 ||
+			len(req.AuthPassword) > 72 {
+			return &Payload{
+				Message: language.GetValue("txtAuthPasswordLength"),
+				Code:    http.StatusOK,
+				Status:  0,
+			}
+		}
+
+		hasLetter := false
+		hasNumber := false
+		hasSpecial := false
+
+		for _, character := range req.AuthPassword {
+			if unicode.IsControl(character) {
+				return &Payload{
+					Message: language.GetValue("txtAuthPasswordInvalid"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			if unicode.IsLetter(character) {
+				hasLetter = true
+			}
+			if unicode.IsDigit(character) {
+				hasNumber = true
+			}
+			if unicode.IsPunct(character) || unicode.IsSymbol(character) {
+				hasSpecial = true
+			}
+		}
+
+		if !hasLetter || !hasNumber || !hasSpecial {
+			return &Payload{
+				Message: language.GetValue("txtAuthPasswordPolicy"),
+				Code:    http.StatusOK,
+				Status:  0,
+			}
+		}
+
+		hash, err = bcrypt.GenerateFromPassword([]byte(req.AuthPassword), 12)
+		if err != nil {
+			return &Payload{
+				Message: language.GetValue("txtUnableToUpdateDashboardAuth"),
+				Code:    http.StatusOK,
+				Status:  0,
+			}
+		}
+	}
+
+	if req.SessionLifetime < 15 || req.SessionLifetime > 240 {
+		return &Payload{
+			Message: language.GetValue("txtAuthSessionLifetimeInvalid"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.ValidAuthOrigin(req.AuthOrigin) {
+		return &Payload{
+			Message: language.GetValue("txtAuthOriginInvalid"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	dash := dashboard.GetDashboard()
+	dash.AuthEnabled = req.AuthEnabled
+	dash.AuthUsername = req.AuthUsername
+	dash.AuthOrigin = req.AuthOrigin
+	dash.AuthPassword = string(hash)
+	dash.SessionLifetime = req.SessionLifetime
+
+	status := dashboard.SaveDashboardSettings(dash, true)
+	switch status {
+	case 0:
+		return &Payload{Message: language.GetValue("txtUnableToUpdateDashboardAuth"), Code: http.StatusOK, Status: 0}
+	case 1:
+		return &Payload{Message: language.GetValue("txtDashboardAuthUpdated"), Code: http.StatusOK, Status: 1}
+	}
+	return &Payload{Message: language.GetValue("txtUnableToUpdateDashboardAuth"), Code: http.StatusOK, Status: 0}
+}
+
+// ProcessSaveApplicationProfile will process POST request to save application profile settings
+func ProcessSaveApplicationProfile(r *http.Request) *Payload {
+	req := &appmonitor.ApplicationProfile{}
+	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
+		logger.Log(logger.Fields{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.ApplicationId) {
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	application := applications.GetApplicationById(req.ApplicationId)
+	if application == nil {
+		return &Payload{
+			Message: language.GetValue("txtAppsSaveFailed"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	req.ApplicationName = application.Name
+
+	for _, assignments := range []map[string]string{
+		req.ActiveProfiles,
+		req.PassiveProfiles,
+	} {
+		for serial, profileName := range assignments {
+			if !common.AlphanumericDashRegex.MatchString(serial) {
+				return &Payload{
+					Message: language.GetValue("txtNonExistingDevice"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			if !common.AlphanumericRegex.MatchString(profileName) {
+				return &Payload{
+					Message: language.GetValue("txtProfileOnlyLettersNumbers"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			device := devices.GetDevice(serial)
+			if device == nil {
+				return &Payload{
+					Message: language.GetValue("txtNonExistingDevice"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			value := reflect.ValueOf(device)
+			if value.Kind() == reflect.Ptr && !value.IsNil() {
+				value = value.Elem()
+			}
+
+			valid := false
+			if value.Kind() == reflect.Struct {
+				profiles := value.FieldByName("UserProfiles")
+				if profiles.IsValid() &&
+					profiles.Kind() == reflect.Map &&
+					profiles.Type().Key() == reflect.TypeOf("") {
+					valid = profiles.MapIndex(reflect.ValueOf(profileName)).IsValid()
+				}
+			}
+
+			if !valid {
+				logger.Log(logger.Fields{
+					"deviceId": serial,
+					"profile":  profileName,
+				}).Warn("Application profile references an unknown device profile")
+
+				return &Payload{
+					Message: language.GetValue("txtUnableToChangeUserProfile"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+		}
+	}
+
+	status := appmonitor.UpdateApplicationProfile(*req)
+	switch status {
+	case 1:
+		return &Payload{
+			Message: language.GetValue("txtAppsSaved"),
+			Code:    http.StatusOK,
+			Status:  1,
+		}
+	default:
+		return &Payload{
+			Message: language.GetValue("txtAppsSaveFailed"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+}
+
+// ProcessNewApplicationProfile will process POST request to create an application profile
+func ProcessNewApplicationProfile(r *http.Request) *Payload {
+	req := &appmonitor.ApplicationProfile{}
+	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
+		logger.Log(logger.Fields{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.ApplicationId) {
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	application := applications.GetApplicationById(req.ApplicationId)
+	if application == nil {
+		return &Payload{
+			Message: language.GetValue("txtAppsSaveFailed"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	req.ApplicationName = application.Name
+
+	for _, assignments := range []map[string]string{
+		req.ActiveProfiles,
+		req.PassiveProfiles,
+	} {
+		for serial, profileName := range assignments {
+			if !common.AlphanumericDashRegex.MatchString(serial) {
+				return &Payload{
+					Message: language.GetValue("txtNonExistingDevice"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			if !common.AlphanumericRegex.MatchString(profileName) {
+				return &Payload{
+					Message: language.GetValue("txtProfileOnlyLettersNumbers"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			device := devices.GetDevice(serial)
+			if device == nil {
+				return &Payload{
+					Message: language.GetValue("txtNonExistingDevice"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+
+			value := reflect.ValueOf(device)
+			if value.Kind() == reflect.Ptr && !value.IsNil() {
+				value = value.Elem()
+			}
+
+			valid := false
+			if value.Kind() == reflect.Struct {
+				profiles := value.FieldByName("UserProfiles")
+				if profiles.IsValid() &&
+					profiles.Kind() == reflect.Map &&
+					profiles.Type().Key() == reflect.TypeOf("") {
+					valid = profiles.MapIndex(reflect.ValueOf(profileName)).IsValid()
+				}
+			}
+
+			if !valid {
+				logger.Log(logger.Fields{
+					"deviceId": serial,
+					"profile":  profileName,
+				}).Warn("Application profile references an unknown device profile")
+
+				return &Payload{
+					Message: language.GetValue("txtUnableToChangeUserProfile"),
+					Code:    http.StatusOK,
+					Status:  0,
+				}
+			}
+		}
+	}
+
+	if req.ActiveProfiles == nil {
+		req.ActiveProfiles = make(map[string]string)
+	}
+	if req.PassiveProfiles == nil {
+		req.PassiveProfiles = make(map[string]string)
+	}
+
+	status := appmonitor.AddApplicationProfile(*req)
+	switch status {
+	case 1:
+		return &Payload{
+			Message: language.GetValue("txtAppsSaved"),
+			Code:    http.StatusOK,
+			Status:  1,
+		}
+	case 2:
+		return &Payload{
+			Message: language.GetValue("txtAppsAlreadyExists"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	default:
+		return &Payload{
+			Message: language.GetValue("txtAppsSaveFailed"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+}
+
+// ProcessDeleteApplicationProfile will process POST request to delete an application profile
+func ProcessDeleteApplicationProfile(r *http.Request) *Payload {
+	req := &appmonitor.ApplicationProfile{}
+	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
+		logger.Log(logger.Fields{"error": err}).Error("Unable to decode JSON")
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	if !common.AlphanumericDashRegex.MatchString(req.ApplicationId) {
+		return &Payload{
+			Message: language.GetValue("txtUnableToValidateRequest"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
+
+	status := appmonitor.DeleteApplicationProfile(req.ApplicationId)
+	switch status {
+	case 1:
+		return &Payload{
+			Message: language.GetValue("txtAppsDeleted"),
+			Code:    http.StatusOK,
+			Status:  1,
+		}
+	default:
+		return &Payload{
+			Message: language.GetValue("txtAppsDeleteFailed"),
+			Code:    http.StatusOK,
+			Status:  0,
+		}
+	}
 }

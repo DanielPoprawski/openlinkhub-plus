@@ -5,6 +5,7 @@ package k57rgbW
 // License: GPL-3.0 or later
 
 import (
+	"OpenLinkHub/src/appmonitor"
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/config"
 	"OpenLinkHub/src/dispatcher"
@@ -123,6 +124,7 @@ var (
 	dataTypeSetColor        = []byte{0x7e, 0x20, 0x01}
 	cmdSleep                = []byte{0x01, 0x0e, 0x00}
 	cmdBatteryLevel         = []byte{0x02, 0x0f}
+	cmdBatteryCharge        = []byte{0x02, 0x10}
 	cmdWriteColor           = []byte{0x06, 0x01}
 	cmdWriteColorSub        = []byte{0x06, 0x00}
 	cmdWriteColorExtra      = []byte{0x07, 0x01}
@@ -198,6 +200,7 @@ func Init(vendorId, slipstreamId, productId uint16, dev *common.Slipstream, endp
 			18: "Screen Brightness -",
 			21: "Change Profile",
 			22: "Profile Switch",
+			23: "Global Profile",
 		},
 		RGBModes: map[string]string{
 			"colorpulse":    "Color Pulse",
@@ -229,6 +232,11 @@ func Init(vendorId, slipstreamId, productId uint16, dev *common.Slipstream, endp
 	d.loadDeviceProfiles() // Load all device profiles
 	d.saveDeviceProfile()  // Save profile
 	return d
+}
+
+// updateStats will update device stats
+func (d *Device) updateStats() {
+	stats.UpdateDeviceConnectionStatus(d.Serial, d.Connected)
 }
 
 // SetDispatcher will set device dispatcher
@@ -385,6 +393,7 @@ func (d *Device) Connect() {
 		d.setBrightnessLevel() // Brightness
 		d.setSleepTimer()      // Sleep
 		d.setupPerformance()   // Performance
+		d.updateStats()        // Stats
 	}
 }
 
@@ -577,6 +586,9 @@ func (d *Device) setHardwareMode() {
 
 // getBatterLevel will return initial battery level
 func (d *Device) getBatterLevel() {
+	if d.Exit {
+		return
+	}
 	batteryLevel, err := d.transfer(cmdBatteryLevel, nil)
 	if err != nil {
 		logger.Log(logger.Fields{"error": err}).Error("Unable to get battery level")
@@ -2557,13 +2569,13 @@ func (d *Device) triggerKeyAssignment(value []byte, functionKey bool) {
 					case 6:
 						if v.ActionRepeat > 0 {
 							for z := 0; z < int(v.ActionRepeat); z++ {
-								inputmanager.InputControlKeyboardText(v.ActionText)
+								inputmanager.InputControlKeyboardText(v)
 								if v.ActionRepeatDelay > 0 && v.ActionRepeat > 1 {
 									time.Sleep(time.Duration(v.ActionRepeatDelay) * time.Millisecond)
 								}
 							}
 						} else {
-							inputmanager.InputControlKeyboardText(v.ActionText)
+							inputmanager.InputControlKeyboardText(v)
 						}
 						break
 					case 20:
@@ -2629,6 +2641,9 @@ func (d *Device) triggerKeyAssignment(value []byte, functionKey bool) {
 			break
 		case 22:
 			d.rotateDeviceProfile()
+			break
+		case 23:
+			appmonitor.ManualApplicationProfileChange(key.DeviceId)
 			break
 		}
 	}

@@ -5,6 +5,7 @@ package devices
 // License: GPL-3.0 or later
 
 import (
+	"OpenLinkHub/src/appmonitor"
 	"OpenLinkHub/src/cluster"
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/config"
@@ -20,6 +21,7 @@ import (
 	"OpenLinkHub/src/devices/darkcorergbsesongle"
 	"OpenLinkHub/src/devices/darkstarWU"
 	"OpenLinkHub/src/devices/elite"
+	"OpenLinkHub/src/devices/galleon100sd"
 	"OpenLinkHub/src/devices/glaivergb"
 	"OpenLinkHub/src/devices/glaivergbpro"
 	"OpenLinkHub/src/devices/harpoonV2WU"
@@ -99,6 +101,7 @@ import (
 	"OpenLinkHub/src/devices/sabrergbproWU"
 	"OpenLinkHub/src/devices/sabrev2proWU"
 	"OpenLinkHub/src/devices/sabrev2prodongle"
+	"OpenLinkHub/src/devices/sabrev3proWU"
 	"OpenLinkHub/src/devices/scimitar"
 	"OpenLinkHub/src/devices/scimitarSEWU"
 	"OpenLinkHub/src/devices/scimitarWU"
@@ -112,6 +115,7 @@ import (
 	"OpenLinkHub/src/devices/slipstream"
 	"OpenLinkHub/src/devices/slipstreamV2"
 	"OpenLinkHub/src/devices/st100"
+	"OpenLinkHub/src/devices/strafergb"
 	"OpenLinkHub/src/devices/strafergbmk2"
 	"OpenLinkHub/src/devices/vanguard96"
 	"OpenLinkHub/src/devices/vanguard96WU"
@@ -124,6 +128,7 @@ import (
 	"OpenLinkHub/src/devices/voidV2dongle"
 	"OpenLinkHub/src/devices/voidelitedongle"
 	"OpenLinkHub/src/devices/xc7"
+	"OpenLinkHub/src/devices/xeneonedge"
 	"OpenLinkHub/src/dispatcher"
 	"OpenLinkHub/src/inputmanager"
 	"OpenLinkHub/src/logger"
@@ -759,6 +764,7 @@ func Init() {
 	}
 
 	inputmanager.SetDispatcher(Dispatch)
+	appmonitor.SetDispatcher(Dispatch)
 }
 
 // deviceRegisterMap hold map of supported devices and their initialization call
@@ -780,6 +786,7 @@ var deviceRegisterMap = map[uint16]Product{
 	3127:  {0, 0, "iCUE H150i ELITE RGB", elite.Init, nil},                 // iCUE H150i ELITE RGB
 	3136:  {0, 0, "iCUE H100i ELITE RGB White", elite.Init, nil},           // iCUE H100i ELITE RGB White
 	3137:  {0, 0, "iCUE H150i ELITE RGB White", elite.Init, nil},           // iCUE H150i ELITE RGB White
+	3120:  {0, 0, "iCUE H60i RGB PRO XT", elite.Init, nil},                 // iCUE H60i RGB PRO XT
 	3104:  {0, 0, "iCUE H100i RGB PRO XT", elite.Init, nil},                // iCUE H100i RGB PRO XT
 	3117:  {0, 0, "iCUE H100i RGB PRO XT", elite.Init, nil},                // iCUE H100i RGB PRO XT
 	3105:  {0, 0, "iCUE H115i RGB PRO XT", elite.Init, nil},                // iCUE H115i RGB PRO XT
@@ -789,7 +796,7 @@ var deviceRegisterMap = map[uint16]Product{
 	3096:  {0, 0, "H100i RGB PLATINUM", elite.Init, nil},                   // H100i RGB PLATINUM
 	3097:  {0, 0, "H100i RGB PLATINUM SE", elite.Init, nil},                // H100i RGB PLATINUM SE
 	3098:  {0, 0, "LIGHTING NODE CORE", lncore.Init, nil},                  // Lighting Node CORE
-	3083:  {0, 0, "LIGHTING NODE PRO", lnpro.Init, nil},                    // Lighting Node Pro
+	3083:  {0, 65472, "LIGHTING NODE PRO", lnpro.Init, nil},                // Lighting Node Pro
 	7428:  {0, 0, "LIGHTING NODE PRO SPEC-OMEGA", lnpro.Init, nil},         // Lighting Node Pro bundled with SPEC-OMEGA RGB
 	3088:  {0, 0, "COMMANDER PRO", cpro.Init, nil},                         // Commander Pro
 	7424:  {0, 0, "COMMANDER PRO 1000D", cpro.Init, nil},                   // Obsidian 1000D Hub (Commander Pro)
@@ -848,6 +855,7 @@ var deviceRegisterMap = map[uint16]Product{
 	6935:  {1, 0, "K65 RGB", k65rgb.Init, nil},                             // K65 RGB
 	6969:  {1, 0, "K65 RGB RAPIDFIRE", k65rgbRF.Init, nil},                 // K65 RGB RAPIDFIRE
 	6984:  {1, 0, "STRAFE RGB MK2", strafergbmk2.Init, nil},                // STRAFE RGB MK2
+	6944:  {1, 0, "STRAFE RGB", strafergb.Init, nil},                       // STRAFE RGB
 	11024: {1, 0, "K65 PLUS WIRELESS", k65plusWU.Init, nil},                // K65 PLUS WIRELESS USB
 	11025: {1, 0, "K65 PLUS WIRELESS", k65plusWU.Init, nil},                // K65 PLUS WIRELESS USB
 	11043: {1, 0, "K65 PLUS WIRELESS", k65plusWU.Init, nil},                // K65 PLUS WIRELESS USB
@@ -860,6 +868,7 @@ var deviceRegisterMap = map[uint16]Product{
 	7109:  {1, 0, "K100", k100.Init, nil},                                  // K100
 	7037:  {1, 0, "K100", k100.Init, nil},                                  // K100
 	11012: {1, 0, "MAKR 75", makr75WU.Init, nil},                           // MAKR 75
+	11020: {1, 0, "GALLEON 100 SD", galleon100sd.Init, nil},                // GALLEON 100 SD
 	11022: {2, 0, "VANGUARD 96 PRO", vanguard96pro.Init, nil},              // VANGUARD 96 PRO
 	11021: {2, 0, "VANGUARD 96", vanguard96.Init, nil},                     // VANGUARD 96
 	11023: {2, 0, "VANGUARD 96 WIRELESS", vanguard96WU.Init, nil},          // VANGUARD 96 WIRELESS
@@ -903,7 +912,9 @@ var deviceRegisterMap = map[uint16]Product{
 	7034:  {1, 0, "SABRE PRO CS", sabreprocs.Init, nil},                    // SABRE PRO CS
 	11048: {1, 0, "SABRE V2 PRO", sabrev2proWU.Init, nil},                  // SABRE V2 PRO
 	11049: {1, 0, "SABRE V2 PRO MG", sabrev2proWU.Init, nil},               // SABRE V2 PRO MG
+	11045: {1, 0, "SABRE V2 PRO CF", sabrev2proWU.Init, nil},               // SABRE V2 PRO CF
 	11036: {1, 0, "NIGHTSWORD V2", nightswordv2WU.Init, nil},               // NIGHTSWORD v2 WIRELESS SD
+	11075: {1, 0, "SABRE V3 PRO", sabrev3proWU.Init, nil},                  // CORSAIR SABRE v3 PRO
 	7090:  {1, 0, "DARKSTAR RGB WIRELESS", darkstarWU.Init, nil},           // DARKSTAR RGB WIRELESS Gaming Mouse
 	2658:  {3, 0, "VIRTUOSO RGB WIRELESS XT", virtuosorgbXTWU.Init, nil},   // VIRTUOSO RGB WIRELESS XT
 	2627:  {3, 0, "VIRTUOSO", virtuosoWU.Init, nil},                        // VIRTUOSO USB Gaming Headset
@@ -915,9 +926,11 @@ var deviceRegisterMap = map[uint16]Product{
 	7078:  {1, 0, "SLIPSTREAM WIRELESS", nil, slipstream.Init},             // SLIPSTREAM WIRELESS USB Receiver
 	11008: {1, 0, "SLIPSTREAM WIRELESS", nil, slipstream.Init},             // SLIPSTREAM WIRELESS USB Receiver
 	11035: {1, 0, "SLIPSTREAM WIRELESS", nil, slipstreamV2.Init},           // SLIPSTREAM WIRELESS V2 USB Receiver
+	11074: {1, 0, "SLIPSTREAM WIRELESS", nil, slipstreamV2.Init},           // CORSAIR SABRE v3 PRO WIRELESS USB Receiver
 	7013:  {1, 0, "SLIPSTREAM WIRELESS", nil, slipstream.Init},             // CORSAIR HARPOON RGB WIRELESS Dongle
 	11050: {1, 0, "SABRE V2 PRO DONGLE", nil, sabrev2prodongle.Init},       // Sabre v2 Pro Ultralight Wireless Dongle
 	11060: {1, 0, "SABRE V2 PRO DONGLE", nil, sabrev2prodongle.Init},       // SABRE v2 PRO WIRELESS MG receiver
+	11061: {1, 0, "SABRE V2 PRO DONGLE", nil, sabrev2prodongle.Init},       // SABRE v2 PRO WIRELESS CF receiver
 	7041:  {1, 0, "DARK CORE RGB PRO Gaming Dongle", nil, slipstream.Init}, // DARK CORE RGB PRO Gaming Dongle
 	10754: {4, 0, "VIRTUOSO MAX WIRELESS", nil, virtuosomaxdongle.Init},    // VIRTUOSO MAX WIRELESS
 	10755: {4, 0, "VIRTUOSO MAX WIRELESS", nil, virtuosomaxdongle.Init},    // VIRTUOSO MAX WIRELESS XBOX
@@ -945,7 +958,7 @@ var deviceRegisterMap = map[uint16]Product{
 	14853: {4, 0, "SCUF ENVISION PRO V2", scufenvisionproV2WU.Init, nil},   // SCUF Envision Pro Controller V2
 	17230: {4, 0, "SCUF PC Controller Dongle", nil, scufdongle.Init},       // SCUF Gaming SCUF PC Controller Dongle
 	14856: {4, 0, "SCUF PC Controller Dongle V2", nil, scufdongleV2.Init},  // SCUF Envision Pro Wireless USB Receiver V2
-	//7437:  {0, 0, "XENEON EDGE", xeneonedge.Init, nil},                     // XENEON EDGE
+	7437:  {0, 0, "XENEON EDGE", xeneonedge.Init, nil},                     // XENEON EDGE
 }
 
 // initializeDevice will initialize a device

@@ -1,5 +1,143 @@
+## 2026-11-21
+
+* fixups (c7d0a593)
+* Merge pull request #595 from ThatsR4d/feat/temperature-sources-api (5638a7e7)
+
+## 2026-11-20
+
+* api: add GET /api/temperatureSources (45b1df86)
+* Merge pull request #592 from ThatsR4d/fix/scheduler-route (ac77c59a)
+* Merge pull request #591 from ThatsR4d/fix/cc-led-mode (43598e01)
+* Merge pull request #590 from ThatsR4d/fix/cc-rgb-bulk (83947544)
+* Merge pull request #589 from ThatsR4d/fix/rgb-override-speed (f664c927)
+* allow channel 0 in profiles https://github.com/jurkovic-nikola/OpenLinkHub/issues/588 (372feafb)
+* block internal profiles https://github.com/jurkovic-nikola/OpenLinkHub/issues/587 (a7ccf334)
+
+## 2026-11-18
+
+* server: remove the /scheduler route (2c26d837)
+* cc: drop the "led" RGB mode (c2ee3113)
+* cc: add UpdateRgbProfileBulk (37b6721e)
+* rgb override: accept speeds up to 10 (51447794)
+
+## 2026-11-14
+
+* changelog (4b59c5a2)
+
+## 2026-11-09
+
+* Merge pull request #580 from Worrieddinosaur/feat/numlock-key (3048db0b)
+* inputmanager: add Num Lock key (09976d41)
+
+## 2026-11-07
+
+* revert this for now (6fc84cba)
+* battery changes (7a07d52f)
+* cluster should be available via api (7c3a5204)
+* battery changes (eaa4e9dc)
+* sabre v2 pro cf https://github.com/jurkovic-nikola/OpenLinkHub/issues/579 (76e6b3f2)
+
+## 2026-11-06
+
+* Merge pull request #578 from Marukooh/nvidia-float-temperature (1efa8b62)
+* nvidia: accept decimal GPU temperature from nvidia-smi (e91e51bb)
+* fixup (6e5a4e7f)
+* Merge pull request #575 from D3LZ-D3LZ-D3LZ/pr/lnpro-temperature-smoothing (97c02138)
+* Merge pull request #574 from D3LZ-D3LZ-D3LZ/pr/lnpro-hardware-off (f3979a93)
+* Merge pull request #573 from D3LZ-D3LZ-D3LZ/pr/lnpro-custom-led-count (f2ecd11a)
+* lnpro: keep temperature smoothing state across frames (8ee64e8f)
+* lnpro: add Off hardware lights mode (021576f2)
+* lnpro: custom external device with configurable LED count (57424fee)
+
+## 2026-11-05
+
+* fixup (1a8765bd)
+* return list of compatible sensors in api (4641cfbc)
+* Merge pull request #572 from D3LZ-D3LZ-D3LZ/pr/memory-i2c-symlink (46d8c227)
+* Merge pull request #571 from D3LZ-D3LZ-D3LZ/pr/lnpro-usage-page (2c483881)
+* memory: resolve i2c device symlinks (52ca5885)
+* lnpro: match Lighting Node Pro by HID usage page (dd39c9b1)
+
+## 2026-11-04
+
+* init map (67144e43)
+* macro loop https://github.com/jurkovic-nikola/OpenLinkHub/issues/570 (8c24893a)
+* dont error out on dongles via api (3123f52d)
+
+## 2026-11-03
+
+* nexus constructor (1b88268c)
+* little bugger (8cf266d2)
+* strafe key changes (8ca8a815)
+* docs update (2a98f023)
+* strafe rgb https://github.com/jurkovic-nikola/OpenLinkHub/issues/556 (a07a7c3b)
+
+## 2026-11-02
+
+* readme update (1585563a)
+* Merge pull request #565 from PareAttila/main (480f18ce)
+* js fixup (d6ae7154)
+* readme update (3dade3eb)
+* application integration, global profiles (e0b74336)
+
+## 2026-11-01
+
+*    headsetdongle: add PID 2628 (0x0A44) to paired device discovery (e091e16c)
+* changelog (a08204cf)
+
+## 2026-10-31
+
+* media player translation (0fa37bf1)
+* media player fixup (227e9ec6)
+* change api links (63016243)
+* reload page upon settings reset (e37703ea)
+* widgets: cooling overview, memory stats, profiles switch, storage stats, temperature history (f497090e)
+* readme update (19907ea5)
+* changelog (efd2bf97)
+* xeneon settings reset (dcb63d47)
+* xeneon brightness, contrast, backlight, color tone (efdcaf07)
+* udev permissions (7b837504)
+* kiosk mode button (aca4acc4)
+* xeneon edge (0fb6eab0)
+* changelog (62b14e4b)
+
+## 2026-10-30
+
+* fill colors (30cb5128)
+* lcd fill (0c31a744)
+* lcd dots (7c844950)
+
+## 2026-10-29
+
+* galleon 100 sd (3022f830)
+
+## 2026-10-28
+
+* basic dashboard auth and tls (a9f46cbb)
+
+## 2026-10-27
+
+* keyboard profile change / switch (cf73bedb)
+
+## 2026-10-26
+
+* ignore this folder (b2670865)
+* docs update (79198e40)
+* docs update (52549f4f)
+* temperature probes for any lcd https://github.com/jurkovic-nikola/OpenLinkHub/issues/564 (dd8e8e58)
+* mobo operating modes (575fec6b)
+
+## 2026-10-25
+
+* devcontainer version bump (f3168ed9)
+* missing readme (88f9254e)
+* go 1.26 (12896c49)
+* close dead handle (d811c2a3)
+* psu changes (86e64997)
+
 ## 2026-10-24
 
+* changelog (949561e1)
 * k70 rgb rapidfire openrgb support (cdc402b5)
 * k65 rgb openrgb support (f05d9374)
 * k68 rgb openrgb support (12df63d5)

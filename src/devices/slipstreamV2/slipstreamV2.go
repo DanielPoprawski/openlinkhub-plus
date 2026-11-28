@@ -9,9 +9,11 @@ import (
 	"OpenLinkHub/src/config"
 	"OpenLinkHub/src/devices/m65rgbultraW"
 	"OpenLinkHub/src/devices/nightswordv2W"
+	"OpenLinkHub/src/devices/sabrev3proW"
 	"OpenLinkHub/src/devices/vanguard96W"
 	"OpenLinkHub/src/devices/vanguard99airW"
 	"OpenLinkHub/src/logger"
+	"OpenLinkHub/src/stats"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -22,6 +24,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -44,7 +47,7 @@ type Device struct {
 	VendorId       uint16
 	Devices        map[int]*Devices `json:"devices"`
 	PairedDevices  map[uint16]any
-	SharedDevices  func(device *common.Device)
+	SharedDevices  func(device *common.Device) `json:"-"`
 	DeviceList     map[string]*common.Device
 	DeviceProfile  *DeviceProfile
 	SingleDevice   bool
@@ -247,6 +250,30 @@ func (d *Device) addDevices() {
 				d.SharedDevices(object)
 				d.AddPairedDevice(value.ProductId, dev, object)
 			}
+		case 11075: // SABRE V3 PRO
+			{
+				dev := sabrev3proW.Init(
+					value.VendorId,
+					d.ProductId,
+					value.ProductId,
+					d.slipstream,
+					value.Endpoint,
+					value.Serial,
+				)
+
+				object := &common.Device{
+					ProductType: common.ProductTypeSabreV3ProW,
+					Product:     "SABRE V3 PRO",
+					Serial:      dev.Serial,
+					Firmware:    dev.Firmware,
+					Image:       "icon-mouse.svg",
+					Instance:    dev,
+					DeviceType:  common.DeviceTypeMouse,
+					ProductId:   value.ProductId,
+				}
+				d.SharedDevices(object)
+				d.AddPairedDevice(value.ProductId, dev, object)
+			}
 		default:
 			logger.Log(logger.Fields{"productId": value.ProductId}).Warn("Unsupported device detected")
 		}
@@ -373,6 +400,13 @@ func (d *Device) getDevices() {
 				Serial:    string(deviceId),
 				VendorId:  vendorId,
 				ProductId: productId,
+			}
+
+			// SABRE V3 PRO override
+			switch d.ProductId {
+			case 11074:
+				device.Serial = strconv.Itoa(int(productId))
+				break
 			}
 			logger.Log(logger.Fields{"serial": d.Serial, "device": device}).Info("Processing device")
 
@@ -656,11 +690,14 @@ func (d *Device) setDeviceStatus(status byte, productId uint16) {
 					reflectArgs[0] = reflect.ValueOf(false)
 					setConnected.Call(reflectArgs)
 					d.slipstream.Connected[v.ProductId] = false
+					stats.UpdateDeviceConnectionStatus(v.Serial, false)
 				case 0x02:
 					go func() {
 						time.Sleep(time.Duration(connectDelay) * time.Millisecond)
 						connect.Call(nil)
 						d.slipstream.Connected[v.ProductId] = true
+						d.SharedDevices(d.DeviceList[v.Serial])
+						stats.UpdateBatteryChargeStatus(v.Serial, 0)
 					}()
 				}
 			}
@@ -685,11 +722,14 @@ func (d *Device) setDeviceStatus(status byte, productId uint16) {
 						reflectArgs[0] = reflect.ValueOf(false)
 						setConnected.Call(reflectArgs)
 						d.slipstream.Connected[val.ProductId] = false
+						stats.UpdateDeviceConnectionStatus(val.Serial, false)
 					case 0x02:
 						go func() {
 							time.Sleep(time.Duration(connectDelay) * time.Millisecond)
 							connect.Call(nil)
 							d.slipstream.Connected[v.ProductId] = true
+							d.SharedDevices(d.DeviceList[v.Serial])
+							stats.UpdateBatteryChargeStatus(v.Serial, 0)
 						}()
 					case 0x04:
 						if val.DeviceType == common.DeviceTypeMouse {
@@ -697,12 +737,15 @@ func (d *Device) setDeviceStatus(status byte, productId uint16) {
 								time.Sleep(time.Duration(connectDelay) * time.Millisecond)
 								connect.Call(nil)
 								d.slipstream.Connected[val.ProductId] = true
+								d.SharedDevices(d.DeviceList[v.Serial])
+								stats.UpdateBatteryChargeStatus(val.Serial, 0)
 							}()
 						} else {
 							reflectArgs := make([]reflect.Value, 1)
 							reflectArgs[0] = reflect.ValueOf(false)
 							setConnected.Call(reflectArgs)
 							d.slipstream.Connected[val.ProductId] = false
+							stats.UpdateDeviceConnectionStatus(val.Serial, false)
 						}
 					case 0x08:
 						if val.DeviceType == common.DeviceTypeKeyboard {
@@ -710,18 +753,23 @@ func (d *Device) setDeviceStatus(status byte, productId uint16) {
 								time.Sleep(time.Duration(connectDelay) * time.Millisecond)
 								connect.Call(nil)
 								d.slipstream.Connected[val.ProductId] = true
+								d.SharedDevices(d.DeviceList[v.Serial])
+								stats.UpdateBatteryChargeStatus(val.Serial, 0)
 							}()
 						} else {
 							reflectArgs := make([]reflect.Value, 1)
 							reflectArgs[0] = reflect.ValueOf(false)
 							setConnected.Call(reflectArgs)
 							d.slipstream.Connected[val.ProductId] = false
+							stats.UpdateDeviceConnectionStatus(val.Serial, false)
 						}
 					case 0x0c:
 						go func() {
 							time.Sleep(time.Duration(connectDelay) * time.Millisecond)
 							connect.Call(nil)
 							d.slipstream.Connected[val.ProductId] = true
+							d.SharedDevices(d.DeviceList[v.Serial])
+							stats.UpdateBatteryChargeStatus(val.Serial, 0)
 						}()
 					}
 				}
@@ -949,6 +997,17 @@ func (d *Device) TriggerMousedKeyAssignment(data []byte) {
 	}
 }
 
+// setDeviceChargeStatus will set device charge status
+func (d *Device) setDeviceChargeStatus(mode, status byte) {
+	if mode == 1 {
+		for _, val := range d.DeviceList {
+			if _, ok := d.PairedDevices[val.ProductId]; ok {
+				stats.UpdateBatteryChargeStatus(val.Serial, status)
+			}
+		}
+	}
+}
+
 // backendListener will listen for events from the device
 func (d *Device) backendListener() {
 	go func() {
@@ -990,6 +1049,12 @@ func (d *Device) backendListener() {
 				if len(data) == 0 || data == nil {
 					time.Sleep(5 * time.Millisecond)
 					continue
+				}
+
+				if data[4] == 0x10 {
+					chargeStatus := data[6]
+					chargeMode := data[0]
+					d.setDeviceChargeStatus(chargeMode, chargeStatus)
 				}
 
 				if d.Debug {

@@ -15,6 +15,7 @@ Manage RGB lighting, fan speeds, system metrics, as well as keyboards, mice, and
 - Support for DDR4 and DDR5 memory
 - Custom fan profiles, temperature sensors and RGB editor
 - If you need system tray menu - https://github.com/jurkovic-nikola/openlinkhub-tray
+- XENEON EDGE App - https://github.com/jurkovic-nikola/openlinkhub-xeneon
 - [Supported device list](docs/supported-devices.md)
 - [SCUF Controller Audio Config](docs/scuf-controller.md)
 - [KDE System Monitor Sensor Face](https://github.com/jurkovic-nikola/openlinkhub-sensorfaces)
@@ -172,7 +173,8 @@ xdg-open http://127.0.0.1:27003
   "defaultNvidiaGPU": 0,
   "enableGamepad": true,
   "enableMotherboard": false,
-  "motherboardBiosOnExit": false
+  "motherboardBiosOnExit": false,
+  "appMonitor": false
 }
 ```
 - listenPort: HTTP server port.
@@ -208,6 +210,7 @@ xdg-open http://127.0.0.1:27003
 - enableGamepad: Enable or disable Virtual Gamepad used for SCUF controllers.
 - enableMotherboard: Enable control of motherboard PWM headers.
 - motherboardBiosOnExit: Switch PWM headers to BIOS mode when program exits.
+- appMonitor: Enable or disable Application Integration.
 
 ### 7. Progressive Web App (PWA) UI
 The web UI supports installation as a progressive web app (PWA). With a supported browser, this allows the UI to appear as a standalone application.

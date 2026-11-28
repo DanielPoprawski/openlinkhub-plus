@@ -5,6 +5,7 @@ package k100airW
 // License: GPL-3.0 or later
 
 import (
+	"OpenLinkHub/src/appmonitor"
 	"OpenLinkHub/src/common"
 	"OpenLinkHub/src/config"
 	"OpenLinkHub/src/dispatcher"
@@ -129,6 +130,7 @@ var (
 	dataTypeSetColorTopBar    = []byte{0x2b, 0x00}
 	cmdSleep                  = []byte{0x01, 0x0e, 0x00}
 	cmdBatteryLevel           = []byte{0x02, 0x0f}
+	cmdBatteryCharge          = []byte{0x02, 0x10}
 	cmdWrite                  = []byte{0x06, 0x01}
 	cmdWriteExtra             = []byte{0x07, 0x01}
 	cmdWriteColorTopBar       = []byte{0x06, 0x00}
@@ -208,6 +210,7 @@ func Init(vendorId, slipstreamId, productId uint16, dev *common.Slipstream, endp
 			18: "Screen Brightness -",
 			21: "Change Profile",
 			22: "Profile Switch",
+			23: "Global Profile",
 		},
 		RGBModes: map[string]string{
 			"watercolor":    "Watercolor",
@@ -242,6 +245,17 @@ func Init(vendorId, slipstreamId, productId uint16, dev *common.Slipstream, endp
 	d.loadDeviceProfiles() // Load all device profiles
 	d.saveDeviceProfile()  // Save profile
 	return d
+}
+
+// updateStats will update device stats
+func (d *Device) updateStats() {
+	stats.UpdateDeviceConnectionStatus(d.Serial, d.Connected)
+	batteryCharge, err := d.transfer(cmdBatteryCharge, nil)
+	if err != nil {
+		logger.Log(logger.Fields{"error": err, "serial": d.Serial}).Error("Unable to get battery charge status")
+		return
+	}
+	stats.UpdateBatteryChargeStatus(d.Serial, batteryCharge[3])
 }
 
 // SetDispatcher will set device dispatcher
@@ -422,6 +436,7 @@ func (d *Device) Connect() {
 		d.setAutoBrightness()  // Auto brightness
 		d.setSleepTimer()      // Sleep
 		d.setupPerformance()   // Performance
+		d.updateStats()        // Stats
 	}
 }
 
@@ -640,6 +655,9 @@ func (d *Device) setHardwareMode() {
 
 // getBatterLevel will return initial battery level
 func (d *Device) getBatterLevel() {
+	if d.Exit {
+		return
+	}
 	batteryLevel, err := d.transfer(cmdBatteryLevel, nil)
 	if err != nil {
 		logger.Log(logger.Fields{"error": err}).Error("Unable to get battery level")
@@ -3018,13 +3036,13 @@ func (d *Device) triggerKeyAssignment(value []byte, functionKey bool, modifierKe
 					case 6:
 						if v.ActionRepeat > 0 {
 							for z := 0; z < int(v.ActionRepeat); z++ {
-								inputmanager.InputControlKeyboardText(v.ActionText)
+								inputmanager.InputControlKeyboardText(v)
 								if v.ActionRepeatDelay > 0 && v.ActionRepeat > 1 {
 									time.Sleep(time.Duration(v.ActionRepeatDelay) * time.Millisecond)
 								}
 							}
 						} else {
-							inputmanager.InputControlKeyboardText(v.ActionText)
+							inputmanager.InputControlKeyboardText(v)
 						}
 						break
 					case 5:
@@ -3111,6 +3129,9 @@ func (d *Device) triggerKeyAssignment(value []byte, functionKey bool, modifierKe
 			break
 		case 22:
 			d.rotateDeviceProfile()
+			break
+		case 23:
+			appmonitor.ManualApplicationProfileChange(key.DeviceId)
 			break
 		}
 	}

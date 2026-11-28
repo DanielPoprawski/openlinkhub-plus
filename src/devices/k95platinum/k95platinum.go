@@ -218,6 +218,7 @@ func Init(vendorId, productId uint16, _, path string) *common.Device {
 			10: "Macro",
 			21: "Change Profile",
 			22: "Profile Switch",
+			23: "Global Profile",
 		},
 		MacroTracker: make(map[int]macro.Tracker),
 		LedData:      make(map[int]rgb.Color),
@@ -2703,13 +2704,13 @@ func (d *Device) triggerKeyAssignment(value []byte) {
 								}
 
 								for z := 0; z < int(v.ActionRepeat); z++ {
-									inputmanager.InputControlKeyboardText(v.ActionText)
+									inputmanager.InputControlKeyboardText(v)
 									if v.ActionRepeatDelay > 0 && v.ActionRepeat > 1 {
 										time.Sleep(time.Duration(v.ActionRepeatDelay) * time.Millisecond)
 									}
 								}
 							} else {
-								inputmanager.InputControlKeyboardText(v.ActionText)
+								inputmanager.InputControlKeyboardText(v)
 							}
 							break
 						case 20:

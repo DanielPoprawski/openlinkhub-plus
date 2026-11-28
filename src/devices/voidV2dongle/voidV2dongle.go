@@ -9,6 +9,7 @@ import (
 	"OpenLinkHub/src/config"
 	"OpenLinkHub/src/devices/voidV2W"
 	"OpenLinkHub/src/logger"
+	"OpenLinkHub/src/stats"
 	"encoding/binary"
 	"fmt"
 	"github.com/sstallion/go-hid"
@@ -33,8 +34,8 @@ type Device struct {
 	Firmware       string `json:"firmware"`
 	ProductId      uint16
 	VendorId       uint16
-	Devices        *Devices `json:"devices"`
-	SharedDevices  func(device *common.Device)
+	Devices        *Devices                    `json:"devices"`
+	SharedDevices  func(device *common.Device) `json:"-"`
 	PairedDevices  map[uint16]any
 	SingleDevice   bool
 	Template       string
@@ -316,6 +317,7 @@ func (d *Device) setDevicesOffline() {
 		if device, found := pairedDevice.(*voidV2W.Device); found {
 			if device.Connected {
 				device.SetConnected(false)
+				stats.UpdateDeviceConnectionStatus(device.Serial, false)
 			}
 		}
 	}
@@ -440,6 +442,11 @@ func (d *Device) backendListener() {
 				}
 
 				// Battery
+				if data[0] == 0x03 && data[3] == 0x10 {
+					chargeStatus := data[5]
+					stats.UpdateBatteryChargeStatus(d.Devices.Serial, chargeStatus)
+				}
+
 				if data[0] == 0x03 && data[1] == 0x01 && data[3] == 0x0f {
 					val := binary.LittleEndian.Uint16(data[5:7]) / 10
 					if val > 0 {
