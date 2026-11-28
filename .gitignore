@@ -1,4 +1,9 @@
 .idea/
+.claude/
+.bash_profile
+.bashrc
+deploy-local.sh
+openrgb-reload.sh
 build/
 rpmbuild/
 release/

@@ -82,6 +82,7 @@ type DeviceProfile struct {
 	RGBCluster           bool
 	RgbOff               bool
 	Timewarp             map[int]Timewarp
+	ChannelSerials       map[int]string
 }
 
 type Timewarp struct {
@@ -211,6 +212,7 @@ type Device struct {
 	UserProfiles           map[string]*DeviceProfile `json:"userProfiles"`
 	DeviceProfile          *DeviceProfile
 	OriginalProfile        *DeviceProfile
+	channelSerials         map[int]string
 	TemperatureProbes      *[]TemperatureProbe
 	activeRgb              *rgb.ActiveRGB
 	ledProfile             *led.Device
@@ -1329,6 +1331,7 @@ func (d *Device) saveDeviceProfile() {
 		OriginalBrightness: 100,
 		RGBOverride:        rgbOverride,
 		RGBPerLed:          rgbPerLed,
+		ChannelSerials:     d.channelSerials,
 	}
 
 	if d.DeviceProfile == nil {
@@ -1399,17 +1402,14 @@ func (d *Device) saveDeviceProfile() {
 			}
 			devLen++
 		}
-		if len(d.DeviceProfile.Positions) != devLen {
-			for _, device := range d.Devices {
-				if device.IsVrmCooler {
-					continue
-				}
-				positions = append(positions, fmt.Sprintf("item_%d", device.ChannelId))
+		liveChannels := make([]int, 0, devLen)
+		for _, device := range d.Devices {
+			if device.IsVrmCooler {
+				continue
 			}
-			deviceProfile.Positions = positions
-		} else {
-			deviceProfile.Positions = d.DeviceProfile.Positions
+			liveChannels = append(liveChannels, device.ChannelId)
 		}
+		deviceProfile.Positions = reconcilePositions(d.DeviceProfile.Positions, liveChannels)
 
 		if d.DeviceProfile.Timewarp == nil {
 			for _, device := range d.Devices {
@@ -2302,6 +2302,10 @@ func (d *Device) DeleteDeviceProfile(profileName string) uint8 {
 
 // SaveUserProfile will generate a new user profile configuration and save it to a file
 func (d *Device) SaveUserProfile(profileName string) uint8 {
+	if profileName == "default" {
+		logger.Log(logger.Fields{"serial": d.Serial}).Warn("Profile name 'default' is reserved for the base profile")
+		return 0
+	}
 	if d.DeviceProfile != nil {
 		profilePath := pwd + "/database/profiles/" + d.Serial + "-" + profileName + ".json"
 
@@ -3977,6 +3981,7 @@ func (d *Device) getDevices() int {
 	if d.Debug {
 		logger.Log(logger.Fields{"serial": d.Serial, "data": fmt.Sprintf("% 2x", response)}).Info("getDevices()")
 	}
+	d.remapProfilesBySerial(parseHubChannels(response))
 
 	channels := response[6]
 	data := response[7:]
